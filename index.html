@@ -1,0 +1,1304 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TerraForge Studio — Procedural Terrain Generator</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            obsidian: '#0b0e14',
+            panel: '#121721',
+            card: '#181f2c',
+            borderSubtle: '#252f42',
+            accent: '#10b981',
+            accentHover: '#14b8a6'
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Three.js (r128) + OrbitControls + GLTFExporter -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+
+  <!-- JSZip for bundling full asset packs -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b0e14;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    /* Custom sleek range sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: #252f42;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #10b981;
+      border: 2px solid #0b0e14;
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.4);
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      background: #14b8a6;
+      transform: scale(1.15);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #10b981;
+      border: 2px solid #0b0e14;
+      cursor: pointer;
+    }
+
+    /* Subtle dark scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #121721; }
+    ::-webkit-scrollbar-thumb { background: #2d3a50; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b4b66; }
+
+    /* Checkerboard background for 2D transparent preview */
+    .checkerboard {
+      background-image:
+        linear-gradient(45deg, #161d29 25%, transparent 25%),
+        linear-gradient(-45deg, #161d29 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #161d29 75%),
+        linear-gradient(-45deg, transparent 75%, #161d29 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+
+    /* Mobile drawer transition */
+    #sidebar {
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden select-none">
+
+  <!-- TOP HEADER -->
+  <header class="h-14 shrink-0 bg-panel border-b border-borderSubtle px-3 sm:px-5 flex items-center justify-between z-30">
+    <div class="flex items-center gap-2.5 sm:gap-3">
+      <!-- Mobile sidebar toggle -->
+      <button id="mobileMenuBtn" class="lg:hidden p-2 rounded-lg bg-card border border-borderSubtle text-slate-200 hover:border-accent transition" title="Toggle Controls">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/>
+        </svg>
+      </button>
+
+      <!-- Logo -->
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+        <svg class="w-5 h-5 text-obsidian" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 3L2 19h20L12 3zm0 4.5L17.8 17H6.2L12 7.5z"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-none">
+          TerraForge <span class="text-emerald-400 font-medium">Studio</span>
+        </h1>
+        <p class="hidden sm:block text-[11px] text-slate-400 mt-0.5">Procedural Terrain &amp; Game Asset Exporter</p>
+      </div>
+    </div>
+
+    <!-- Header Actions -->
+    <div class="flex items-center gap-2">
+      <button id="headerRandomBtn" class="px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-card border border-borderSubtle hover:border-emerald-500/70 text-xs sm:text-sm font-medium text-slate-100 flex items-center gap-1.5 transition active:scale-95">
+        <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.6 15A8 8 0 1018.4 9L20 9M4 15l1.6 0"/>
+        </svg>
+        <span class="hidden sm:inline">Randomize Seed</span>
+        <span class="sm:hidden">Seed</span>
+      </button>
+
+      <button id="headerExportZipBtn" class="px-3 sm:px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-teal-400 text-obsidian text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-lg shadow-emerald-900/30 transition active:scale-95">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/>
+        </svg>
+        <span>Export Bundle</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="flex-1 flex relative overflow-hidden">
+
+    <!-- MOBILE BACKDROP -->
+    <div id="mobileBackdrop" class="lg:hidden hidden fixed inset-0 bg-black/60 backdrop-blur-xs z-20"></div>
+
+    <!-- LEFT COLLAPSIBLE SIDEBAR -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-30 w-80 max-w-[88vw] bg-panel border-r border-borderSubtle flex flex-col transform -translate-x-full lg:translate-x-0 shrink-0">
+
+      <!-- Sidebar Tabs -->
+      <div class="grid grid-cols-2 border-b border-borderSubtle bg-obsidian/40 shrink-0">
+        <button id="tabControlsBtn" class="py-2.5 text-xs font-semibold uppercase tracking-wider text-emerald-400 border-b-2 border-emerald-400 transition">
+          Parameters
+        </button>
+        <button id="tabExportsBtn" class="py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-400 border-b-2 border-transparent hover:text-slate-200 transition">
+          Asset Exports
+        </button>
+      </div>
+
+      <!-- TAB 1: PARAMETERS -->
+      <div id="panelControls" class="flex-1 overflow-y-auto p-4 space-y-5">
+
+        <!-- 1. Generation & Seed -->
+        <section class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Generation &amp; Seed</h2>
+            <span class="text-[10px] font-mono text-emerald-400/90 bg-emerald-500/10 px-1.5 py-0.5 rounded">Deterministic</span>
+          </div>
+
+          <div class="flex gap-2">
+            <input id="seedInput" type="text" value="TF-8472"
+              class="flex-1 bg-obsidian border border-borderSubtle rounded-lg px-3 py-1.5 text-sm font-mono text-white focus:outline-none focus:border-emerald-500 transition"
+              placeholder="Enter seed..." />
+            <button id="sidebarRandomBtn" class="px-3 py-1.5 rounded-lg bg-card border border-borderSubtle hover:border-emerald-500 text-xs font-medium text-emerald-400 transition">
+              Roll
+            </button>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <label for="resolutionSelect" class="text-slate-300">Export Resolution</label>
+              <span class="text-slate-400 font-mono text-[11px]">Preview: 128²</span>
+            </div>
+            <select id="resolutionSelect" class="w-full bg-obsidian border border-borderSubtle rounded-lg px-3 py-1.5 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500">
+              <option value="256">256 × 256 (Fast)</option>
+              <option value="512" selected>512 × 512 (Balanced)</option>
+              <option value="1024">1024 × 1024 (Production)</option>
+            </select>
+          </div>
+        </section>
+
+        <hr class="border-borderSubtle" />
+
+        <!-- 2. Terrain Shaping -->
+        <section class="space-y-3.5">
+          <h2 class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Terrain Shaping</h2>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Noise Scale</span>
+              <span id="valScale" class="font-mono text-emerald-400">2.60</span>
+            </div>
+            <input id="scaleSlider" type="range" min="0.8" max="6.0" step="0.1" value="2.6" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Octaves (Detail)</span>
+              <span id="valOctaves" class="font-mono text-emerald-400">6</span>
+            </div>
+            <input id="octavesSlider" type="range" min="1" max="8" step="1" value="6" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Persistence</span>
+              <span id="valPersistence" class="font-mono text-emerald-400">0.48</span>
+            </div>
+            <input id="persistenceSlider" type="range" min="0.2" max="0.8" step="0.02" value="0.48" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Lacunarity</span>
+              <span id="valLacunarity" class="font-mono text-emerald-400">2.05</span>
+            </div>
+            <input id="lacunaritySlider" type="range" min="1.4" max="3.0" step="0.05" value="2.05" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Ridgedness (Sharp Peaks)</span>
+              <span id="valRidged" class="font-mono text-emerald-400">0.35</span>
+            </div>
+            <input id="ridgedSlider" type="range" min="0" max="1" step="0.02" value="0.35" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Island Falloff / Mask</span>
+              <span id="valFalloff" class="font-mono text-emerald-400">0.45</span>
+            </div>
+            <input id="falloffSlider" type="range" min="0" max="1" step="0.02" value="0.45" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Height Scale (Meters)</span>
+              <span id="valHeightScale" class="font-mono text-emerald-400">140m</span>
+            </div>
+            <input id="heightScaleSlider" type="range" min="20" max="300" step="5" value="140" />
+          </div>
+        </section>
+
+        <hr class="border-borderSubtle" />
+
+        <!-- 3. Biomes & Water -->
+        <section class="space-y-3.5">
+          <h2 class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Biomes &amp; Water</h2>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Water Level</span>
+              <span id="valWater" class="font-mono text-emerald-400">0.24</span>
+            </div>
+            <input id="waterSlider" type="range" min="0.02" max="0.65" step="0.01" value="0.24" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Grass / Sand Threshold</span>
+              <span id="valSand" class="font-mono text-emerald-400">0.30</span>
+            </div>
+            <input id="sandSlider" type="range" min="0.05" max="0.75" step="0.01" value="0.30" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Rock Slope Threshold</span>
+              <span id="valSlope" class="font-mono text-emerald-400">0.38</span>
+            </div>
+            <input id="slopeSlider" type="range" min="0.10" max="0.85" step="0.01" value="0.38" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Snow Line</span>
+              <span id="valSnow" class="font-mono text-emerald-400">0.72</span>
+            </div>
+            <input id="snowSlider" type="range" min="0.40" max="1.0" step="0.01" value="0.72" />
+          </div>
+        </section>
+
+        <hr class="border-borderSubtle" />
+
+        <!-- 4. Lighting & Display -->
+        <section class="space-y-3 pb-2">
+          <h2 class="text-[11px] font-bold uppercase tracking-widest text-slate-400">3D Viewport Controls</h2>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Sun Angle</span>
+              <span id="valSun" class="font-mono text-emerald-400">42°</span>
+            </div>
+            <input id="sunSlider" type="range" min="10" max="170" step="1" value="42" />
+          </div>
+
+          <div class="flex items-center justify-between bg-card border border-borderSubtle rounded-lg px-3 py-2">
+            <span class="text-xs text-slate-300">Wireframe Overlay</span>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input id="wireframeToggle" type="checkbox" class="sr-only peer">
+              <div class="w-9 h-5 bg-obsidian border border-borderSubtle peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 peer-checked:after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <!-- TAB 2: ASSET EXPORTS -->
+      <div id="panelExports" class="hidden flex-1 overflow-y-auto p-4 space-y-3">
+        <p class="text-xs text-slate-400 leading-relaxed">
+          All exports are generated client-side at <span id="exportResLabel" class="font-mono text-emerald-400">512×512</span> using your exact seed and parameters.
+        </p>
+
+        <!-- Full ZIP Bundle -->
+        <button id="exportZipBtn" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-obsidian font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition active:scale-[0.98]">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+          </svg>
+          Download Full Asset Pack (.zip)
+        </button>
+
+        <div class="pt-2 space-y-2">
+          <div class="text-[10px] font-bold uppercase tracking-widest text-slate-500">Heightmaps (Unity / Unreal / Godot)</div>
+
+          <button id="exportH16PngBtn" class="w-full p-3 rounded-xl bg-card border border-borderSubtle hover:border-emerald-500/70 text-left flex items-center justify-between transition group">
+            <div>
+              <div class="text-xs font-semibold text-white group-hover:text-emerald-400">16-bit Heightmap (.png)</div>
+              <div class="text-[11px] text-slate-400">True 16-bit grayscale, zero stair-stepping</div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-300 bg-obsidian px-2 py-1 rounded border border-borderSubtle">PNG-16</span>
+          </button>
+
+          <button id="exportR16Btn" class="w-full p-3 rounded-xl bg-card border border-borderSubtle hover:border-emerald-500/70 text-left flex items-center justify-between transition group">
+            <div>
+              <div class="text-xs font-semibold text-white group-hover:text-emerald-400">Raw 16-bit Heightmap (.r16)</div>
+              <div class="text-[11px] text-slate-400">Little-endian uint16 for Unreal &amp; Unity</div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-300 bg-obsidian px-2 py-1 rounded border border-borderSubtle">.R16</span>
+          </button>
+        </div>
+
+        <div class="pt-2 space-y-2">
+          <div class="text-[10px] font-bold uppercase tracking-widest text-slate-500">Texture &amp; Control Maps</div>
+
+          <button id="exportSplatBtn" class="w-full p-3 rounded-xl bg-card border border-borderSubtle hover:border-emerald-500/70 text-left flex items-center justify-between transition group">
+            <div>
+              <div class="text-xs font-semibold text-white group-hover:text-emerald-400">Splat / Control Map (.png)</div>
+              <div class="text-[11px] text-slate-400">R: Grass · G: Rock · B: Sand · A: Snow</div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-300 bg-obsidian px-2 py-1 rounded border border-borderSubtle">RGBA</span>
+          </button>
+
+          <button id="exportAlbedoBtn" class="w-full p-3 rounded-xl bg-card border border-borderSubtle hover:border-emerald-500/70 text-left flex items-center justify-between transition group">
+            <div>
+              <div class="text-xs font-semibold text-white group-hover:text-emerald-400">Albedo / Color Map (.png)</div>
+              <div class="text-[11px] text-slate-400">Baked biome colors matching 3D preview</div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-300 bg-obsidian px-2 py-1 rounded border border-borderSubtle">PNG</span>
+          </button>
+        </div>
+
+        <div class="pt-2 space-y-2">
+          <div class="text-[10px] font-bold uppercase tracking-widest text-slate-500">3D Meshes &amp; Spec</div>
+
+          <button id="exportObjBtn" class="w-full p-3 rounded-xl bg-card border border-borderSubtle hover:border-emerald-500/70 text-left flex items-center justify-between transition group">
+            <div>
+              <div class="text-xs font-semibold text-white group-hover:text-emerald-400">Wavefront 3D Mesh (.obj)</div>
+              <div class="text-[11px] text-slate-400">Clean vertices, UVs &amp; computed normals</div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-300 bg-obsidian px-2 py-1 rounded border border-borderSubtle">.OBJ</span>
+          </button>
+
+          <button id="exportGlbBtn" class="w-full p-3 rounded-xl bg-card border border-borderSubtle hover:border-emerald-500/70 text-left flex items-center justify-between transition group">
+            <div>
+              <div class="text-xs font-semibold text-white group-hover:text-emerald-400">Binary glTF 2.0 (.glb)</div>
+              <div class="text-[11px] text-slate-400">Self-contained mesh for Blender / Godot</div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-300 bg-obsidian px-2 py-1 rounded border border-borderSubtle">.GLB</span>
+          </button>
+
+          <button id="exportMetaBtn" class="w-full p-3 rounded-xl bg-card border border-borderSubtle hover:border-emerald-500/70 text-left flex items-center justify-between transition group">
+            <div>
+              <div class="text-xs font-semibold text-white group-hover:text-emerald-400">Import Spec (metadata.json)</div>
+              <div class="text-[11px] text-slate-400">Seed, scales, bounds &amp; biome thresholds</div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-300 bg-obsidian px-2 py-1 rounded border border-borderSubtle">JSON</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN VIEWPORT -->
+    <main class="flex-1 flex flex-col relative bg-obsidian overflow-hidden">
+
+      <!-- Floating Preview Mode Pill Bar -->
+      <div class="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 p-1 rounded-xl bg-panel/90 backdrop-blur-md border border-borderSubtle shadow-xl max-w-[95%]">
+        <button data-mode="3d" class="mode-btn px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold bg-emerald-500 text-obsidian transition whitespace-nowrap">
+          3D Terrain
+        </button>
+        <button data-mode="heightmap" class="mode-btn px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium text-slate-300 hover:text-white transition whitespace-nowrap">
+          Heightmap
+        </button>
+        <button data-mode="splat" class="mode-btn px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium text-slate-300 hover:text-white transition whitespace-nowrap">
+          Splat Map
+        </button>
+        <button data-mode="albedo" class="mode-btn px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium text-slate-300 hover:text-white transition whitespace-nowrap">
+          Albedo
+        </button>
+      </div>
+
+      <!-- 3D Canvas Container -->
+      <div id="viewport3d" class="w-full h-full relative"></div>
+
+      <!-- 2D Map Preview Container -->
+      <div id="viewport2d" class="hidden w-full h-full flex items-center justify-center p-4 sm:p-10 checkerboard">
+        <div class="relative max-w-full max-h-full aspect-square h-[70vh] sm:h-[76vh] rounded-xl overflow-hidden border border-borderSubtle shadow-2xl bg-black">
+          <canvas id="preview2dCanvas" class="w-full h-full block"></canvas>
+          <div id="legend2d" class="hidden absolute bottom-3 left-3 bg-obsidian/85 backdrop-blur-md border border-borderSubtle rounded-lg px-2.5 py-1.5 text-[10px] font-mono text-slate-200 flex items-center gap-3">
+            <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-red-500 inline-block"></i>Grass</span>
+            <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-green-500 inline-block"></i>Rock</span>
+            <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-blue-500 inline-block"></i>Sand</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtle Toast Notification -->
+      <div id="toast" class="pointer-events-none opacity-0 translate-y-2 transition-all duration-200 absolute bottom-4 right-4 z-30 bg-card border border-emerald-500/60 text-white text-xs font-medium px-3.5 py-2 rounded-lg shadow-2xl flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="toastText">Ready</span>
+      </div>
+
+      <!-- Viewport Hint -->
+      <div id="orbitHint" class="pointer-events-none hidden sm:block absolute bottom-3 left-3 text-[10px] font-mono text-slate-500 bg-panel/60 px-2 py-1 rounded border border-borderSubtle/50">
+        Drag: Orbit · Scroll: Zoom · Right-Drag: Pan
+      </div>
+    </main>
+  </div>
+
+  <!-- BOTTOM STATUS BAR -->
+  <footer class="h-8 shrink-0 bg-panel border-t border-borderSubtle px-3 sm:px-5 flex items-center justify-between text-[10px] sm:text-[11px] font-mono text-slate-400 z-20 overflow-x-auto gap-4">
+    <div class="flex items-center gap-4 shrink-0">
+      <span>SEED: <strong id="statusSeed" class="text-emerald-400">TF-8472</strong></span>
+      <span class="hidden sm:inline">TRIANGLES: <strong id="statusTris" class="text-slate-200">32,258</strong></span>
+      <span>ELEV: <strong id="statusElev" class="text-slate-200">0m – 140m</strong></span>
+    </div>
+    <div class="flex items-center gap-4 shrink-0">
+      <span>EXPORT: <strong id="statusRes" class="text-slate-200">512×512</strong></span>
+      <span class="hidden md:inline text-emerald-500/80">● LIVE</span>
+    </div>
+  </footer>
+
+  <!-- APPLICATION SCRIPT -->
+  <script>
+    /*************************************************************************
+     * 1. STATE & PARAMETERS
+     *************************************************************************/
+    const PREVIEW_RES = 128; // Smooth real-time preview resolution
+    const WORLD_SIZE = 200;  // Three.js horizontal plane size (units)
+
+    const state = {
+      seed: 'TF-8472',
+      exportRes: 512,
+      scale: 2.6,
+      octaves: 6,
+      persistence: 0.48,
+      lacunarity: 2.05,
+      ridgedness: 0.35,
+      falloff: 0.45,
+      heightScale: 140,
+      waterLevel: 0.24,
+      sandThreshold: 0.30,
+      slopeThreshold: 0.38,
+      snowLine: 0.72,
+      sunAngle: 42,
+      wireframe: false,
+      mode: '3d'
+    };
+
+    let currentPreviewData = null; // Stores height, slopes, minH, maxH for PREVIEW_RES
+
+    /*************************************************************************
+     * 2. DETERMINISTIC PRNG & SEEDED 2D GRADIENT NOISE (FBM + RIDGED)
+     *************************************************************************/
+    function hashString(str) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    }
+
+    function mulberry32(a) {
+      return function () {
+        let t = (a += 0x6D2B79F5);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    class SeededNoise2D {
+      constructor(seedStr) {
+        const rand = mulberry32(hashString(String(seedStr)));
+        const p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        for (let i = 255; i > 0; i--) {
+          const j = Math.floor(rand() * (i + 1));
+          const tmp = p[i];
+          p[i] = p[j];
+          p[j] = tmp;
+        }
+        this.perm = new Uint8Array(512);
+        for (let i = 0; i < 512; i++) this.perm[i] = p[i & 255];
+      }
+
+      fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+      lerp(a, b, t) { return a + t * (b - a); }
+
+      grad(hash, x, y) {
+        switch (hash & 7) {
+          case 0: return x + y;
+          case 1: return -x + y;
+          case 2: return x - y;
+          case 3: return -x - y;
+          case 4: return x;
+          case 5: return -x;
+          case 6: return y;
+          default: return -y;
+        }
+      }
+
+      noise(x, y) {
+        const X = Math.floor(x) & 255;
+        const Y = Math.floor(y) & 255;
+        const xf = x - Math.floor(x);
+        const yf = y - Math.floor(y);
+        const u = this.fade(xf);
+        const v = this.fade(yf);
+
+        const aa = this.perm[this.perm[X] + Y];
+        const ab = this.perm[this.perm[X] + Y + 1];
+        const ba = this.perm[this.perm[X + 1] + Y];
+        const bb = this.perm[this.perm[X + 1] + Y + 1];
+
+        const x1 = this.lerp(this.grad(aa, xf, yf), this.grad(ba, xf - 1, yf), u);
+        const x2 = this.lerp(this.grad(ab, xf, yf - 1), this.grad(bb, xf - 1, yf - 1), u);
+        return this.lerp(x1, x2, v) * 0.7; // normalized ~[-1, 1]
+      }
+    }
+
+    function generateHeightfield(res, params) {
+      const noiseGen = new SeededNoise2D(params.seed);
+      const heights = new Float32Array(res * res);
+      const slopes = new Float32Array(res * res);
+
+      let minRaw = Infinity;
+      let maxRaw = -Infinity;
+
+      // 1. Sample raw FBM + Ridged Multifractal
+      for (let z = 0; z < res; z++) {
+        for (let x = 0; x < res; x++) {
+          const nx = (x / (res - 1) - 0.5) * params.scale * 2.0;
+          const nz = (z / (res - 1) - 0.5) * params.scale * 2.0;
+
+          let amp = 1.0;
+          let freq = 1.0;
+          let fbmVal = 0;
+          let ridgeVal = 0;
+          let norm = 0;
+
+          for (let o = 0; o < params.octaves; o++) {
+            const n = noiseGen.noise(nx * freq + 17.3, nz * freq + 31.7);
+            const r = 1.0 - Math.abs(n);
+            fbmVal += (n * 0.5 + 0.5) * amp;
+            ridgeVal += (r * r) * amp;
+            norm += amp;
+            amp *= params.persistence;
+            freq *= params.lacunarity;
+          }
+
+          let h = (fbmVal / norm) * (1.0 - params.ridgedness) + (ridgeVal / norm) * params.ridgedness;
+
+          // 2. Smooth radial island falloff mask
+          if (params.falloff > 0) {
+            const dx = (x / (res - 1)) * 2 - 1;
+            const dz = (z / (res - 1)) * 2 - 1;
+            const dist = Math.sqrt(dx * dx + dz * dz);
+            const mask = Math.max(0, 1 - Math.pow(dist, 2.2));
+            h = h * (1 - params.falloff) + (h * mask) * params.falloff;
+          }
+
+          heights[z * res + x] = h;
+          if (h < minRaw) minRaw = h;
+          if (h > maxRaw) maxRaw = h;
+        }
+      }
+
+      // Normalize strictly to [0, 1]
+      const span = Math.max(0.0001, maxRaw - minRaw);
+      for (let i = 0; i < heights.length; i++) {
+        heights[i] = Math.max(0, Math.min(1, (heights[i] - minRaw) / span));
+      }
+
+      // 3. Compute slope via finite differences
+      const cellScale = res / 128;
+      for (let z = 0; z < res; z++) {
+        for (let x = 0; x < res; x++) {
+          const xL = Math.max(0, x - 1);
+          const xR = Math.min(res - 1, x + 1);
+          const zU = Math.max(0, z - 1);
+          const zD = Math.min(res - 1, z + 1);
+
+          const dhdx = (heights[z * res + xR] - heights[z * res + xL]) * 18 * cellScale;
+          const dhdz = (heights[zD * res + x] - heights[zU * res + x]) * 18 * cellScale;
+          const slope = Math.min(1, Math.sqrt(dhdx * dhdx + dhdz * dhdz));
+          slopes[z * res + x] = slope;
+        }
+      }
+
+      return { res, heights, slopes, minH: 0, maxH: params.heightScale };
+    }
+
+    // Shared biome color + splat evaluator
+    function evalBiome(h, slope, params) {
+      const { waterLevel, sandThreshold, slopeThreshold, snowLine } = params;
+
+      // Splat weights (R = Grass, G = Rock, B = Sand, A = Snow)
+      let wGrass = 0, wRock = 0, wSand = 0, wSnow = 0;
+
+      if (h < waterLevel) {
+        wSand = 1.0;
+      } else if (h < sandThreshold) {
+        const t = (h - waterLevel) / Math.max(0.001, sandThreshold - waterLevel);
+        wSand = 1.0 - t;
+        wGrass = t;
+      } else if (h > snowLine) {
+        const t = Math.min(1, (h - snowLine) / 0.14);
+        wSnow = t;
+        wGrass = 1.0 - t;
+      } else {
+        wGrass = 1.0;
+      }
+
+      // Blend rock by slope
+      if (slope > slopeThreshold * 0.7) {
+        const t = Math.min(1, (slope - slopeThreshold * 0.7) / Math.max(0.05, slopeThreshold * 0.55));
+        wRock = t;
+        const inv = 1.0 - t;
+        wGrass *= inv;
+        wSand *= inv;
+        wSnow *= inv * 0.6;
+      }
+
+      // Normalize splat weights
+      const sum = wGrass + wRock + wSand + wSnow || 1;
+      wGrass /= sum; wRock /= sum; wSand /= sum; wSnow /= sum;
+
+      // Albedo RGB colors (0..1)
+      let r, g, b;
+      if (h < waterLevel - 0.04) {
+        // Deep seabed
+        r = 0.09; g = 0.22; b = 0.30;
+      } else if (h < waterLevel) {
+        // Shallow wet sand
+        r = 0.42; g = 0.44; b = 0.35;
+      } else {
+        // Natural lush grass, slate rock, warm sand, crisp snow
+        r = wGrass * 0.22 + wRock * 0.40 + wSand * 0.74 + wSnow * 0.92;
+        g = wGrass * 0.47 + wRock * 0.42 + wSand * 0.66 + wSnow * 0.95;
+        b = wGrass * 0.24 + wRock * 0.45 + wSand * 0.48 + wSnow * 0.98;
+      }
+
+      return {
+        rgb: [r, g, b],
+        splat: [
+          Math.round(wGrass * 255),
+          Math.round(wRock * 255),
+          Math.round(wSand * 255),
+          Math.round((1.0 - wSnow * 0.7) * 255) // keep alpha visible for preview while storing snow intensity
+        ]
+      };
+    }
+
+    /*************************************************************************
+     * 3. THREE.JS 3D SCENE SETUP
+     *************************************************************************/
+    const viewport3d = document.getElementById('viewport3d');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0e14);
+    scene.fog = new THREE.FogExp2(0x0b0e14, 0.0022);
+
+    const camera = new THREE.PerspectiveCamera(45, viewport3d.clientWidth / viewport3d.clientHeight, 0.5, 1200);
+    camera.position.set(165, 130, 175);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(viewport3d.clientWidth, viewport3d.clientHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    viewport3d.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 40;
+    controls.maxDistance = 480;
+    controls.target.set(0, 14, 0);
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xaad4ff, 0x1a2433, 0.65);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff4e0, 1.35);
+    dirLight.position.set(120, 110, 80);
+    scene.add(dirLight);
+
+    const fillLight = new THREE.DirectionalLight(0x2dd4bf, 0.28);
+    fillLight.position.set(-100, 50, -90);
+    scene.add(fillLight);
+
+    // Subtle ground grid
+    const gridHelper = new THREE.GridHelper(WORLD_SIZE * 1.15, 16, 0x1f2d42, 0x141d2b);
+    gridHelper.position.y = -1;
+    scene.add(gridHelper);
+
+    // Terrain Mesh
+    const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, PREVIEW_RES - 1, PREVIEW_RES - 1);
+    terrainGeo.rotateX(-Math.PI / 2);
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.05,
+      wireframe: state.wireframe
+    });
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    scene.add(terrainMesh);
+
+    // Water Plane
+    const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 1, 1);
+    waterGeo.rotateX(-Math.PI / 2);
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x0d7b8a,
+      roughness: 0.18,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.68
+    });
+    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    scene.add(waterMesh);
+
+    function updateSun() {
+      const rad = (state.sunAngle * Math.PI) / 180;
+      dirLight.position.set(Math.cos(rad) * 180, Math.sin(rad) * 180, 90);
+    }
+
+    function updateTerrain() {
+      currentPreviewData = generateHeightfield(PREVIEW_RES, state);
+      const { heights, slopes } = currentPreviewData;
+
+      const posAttr = terrainGeo.attributes.position;
+      const colAttr = terrainGeo.attributes.color || new THREE.BufferAttribute(new Float32Array(posAttr.count * 3), 3);
+
+      // Display height proportional to meters
+      const displayScale = state.heightScale * 0.42;
+
+      for (let i = 0; i < posAttr.count; i++) {
+        const h = heights[i];
+        const s = slopes[i];
+        posAttr.setY(i, h * displayScale);
+
+        const { rgb } = evalBiome(h, s, state);
+        colAttr.setXYZ(i, rgb[0], rgb[1], rgb[2]);
+      }
+
+      terrainGeo.setAttribute('color', colAttr);
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      terrainGeo.computeVertexNormals();
+
+      // Update water height
+      waterMesh.position.y = state.waterLevel * displayScale;
+      terrainMat.wireframe = state.wireframe;
+
+      // Update 2D canvas if visible
+      if (state.mode !== '3d') {
+        render2DPreview();
+      }
+
+      // Update status bar
+      document.getElementById('statusSeed').textContent = state.seed;
+      document.getElementById('statusTris').textContent = ((PREVIEW_RES - 1) * (PREVIEW_RES - 1) * 2).toLocaleString();
+      document.getElementById('statusElev').textContent = `0m – ${state.heightScale}m`;
+      document.getElementById('statusRes').textContent = `${state.exportRes}×${state.exportRes}`;
+      document.getElementById('exportResLabel').textContent = `${state.exportRes}×${state.exportRes}`;
+    }
+
+    /*************************************************************************
+     * 4. 2D MAP PREVIEW RENDERER
+     *************************************************************************/
+    const preview2dCanvas = document.getElementById('preview2dCanvas');
+    const preview2dCtx = preview2dCanvas.getContext('2d');
+
+    function render2DPreview() {
+      if (!currentPreviewData) return;
+      const { res, heights, slopes } = currentPreviewData;
+      preview2dCanvas.width = res;
+      preview2dCanvas.height = res;
+      const img = preview2dCtx.createImageData(res, res);
+      const data = img.data;
+
+      for (let i = 0; i < heights.length; i++) {
+        const h = heights[i];
+        const s = slopes[i];
+        const idx = i * 4;
+
+        if (state.mode === 'heightmap') {
+          const v = Math.round(h * 255);
+          data[idx] = v; data[idx + 1] = v; data[idx + 2] = v; data[idx + 3] = 255;
+        } else if (state.mode === 'splat') {
+          const { splat } = evalBiome(h, s, state);
+          data[idx] = splat[0];
+          data[idx + 1] = splat[1];
+          data[idx + 2] = splat[2];
+          data[idx + 3] = 255;
+        } else if (state.mode === 'albedo') {
+          const { rgb } = evalBiome(h, s, state);
+          data[idx] = Math.round(rgb[0] * 255);
+          data[idx + 1] = Math.round(rgb[1] * 255);
+          data[idx + 2] = Math.round(rgb[2] * 255);
+          data[idx + 3] = 255;
+        }
+      }
+      preview2dCtx.putImageData(img, 0, 0);
+      document.getElementById('legend2d').classList.toggle('hidden', state.mode !== 'splat');
+    }
+
+    /*************************************************************************
+     * 5. PURE-JS TRUE 16-BIT GRAYSCALE PNG ENCODER + EXPORT HELPERS
+     *************************************************************************/
+    const CRC_TABLE = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      CRC_TABLE[i] = c >>> 0;
+    }
+
+    function crc32(buf) {
+      let crc = 0xFFFFFFFF;
+      for (let i = 0; i < buf.length; i++) crc = CRC_TABLE[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function adler32(buf) {
+      let a = 1, b = 0;
+      for (let i = 0; i < buf.length; i++) {
+        a = (a + buf[i]) % 65521;
+        b = (b + a) % 65521;
+      }
+      return ((b << 16) | a) >>> 0;
+    }
+
+    function encodeGray16PNG(res, heightsFloat) {
+      // Raw scanlines: 1 filter byte (0) + res * 2 bytes (big-endian uint16)
+      const rowLen = 1 + res * 2;
+      const raw = new Uint8Array(rowLen * res);
+      for (let y = 0; y < res; y++) {
+        let off = y * rowLen;
+        raw[off++] = 0;
+        for (let x = 0; x < res; x++) {
+          const val = Math.max(0, Math.min(65535, Math.round(heightsFloat[y * res + x] * 65535)));
+          raw[off++] = (val >>> 8) & 0xFF;
+          raw[off++] = val & 0xFF;
+        }
+      }
+
+      // Wrap raw data in uncompressed zlib stream (stored deflate blocks)
+      const maxBlock = 65535;
+      const numBlocks = Math.ceil(raw.length / maxBlock);
+      const zlib = new Uint8Array(2 + raw.length + numBlocks * 5 + 4);
+      let p = 0;
+      zlib[p++] = 0x78; zlib[p++] = 0x01; // zlib header
+      for (let i = 0; i < raw.length; i += maxBlock) {
+        const end = Math.min(raw.length, i + maxBlock);
+        const len = end - i;
+        const isLast = end === raw.length ? 1 : 0;
+        zlib[p++] = isLast;
+        zlib[p++] = len & 0xFF;
+        zlib[p++] = (len >>> 8) & 0xFF;
+        const nlen = (~len) & 0xFFFF;
+        zlib[p++] = nlen & 0xFF;
+        zlib[p++] = (nlen >>> 8) & 0xFF;
+        zlib.set(raw.subarray(i, end), p);
+        p += len;
+      }
+      const adler = adler32(raw);
+      zlib[p++] = (adler >>> 24) & 0xFF;
+      zlib[p++] = (adler >>> 16) & 0xFF;
+      zlib[p++] = (adler >>> 8) & 0xFF;
+      zlib[p++] = adler & 0xFF;
+
+      function makeChunk(type, data) {
+        const chunk = new Uint8Array(4 + 4 + data.length + 4);
+        const dv = new DataView(chunk.buffer);
+        dv.setUint32(0, data.length, false);
+        for (let i = 0; i < 4; i++) chunk[4 + i] = type.charCodeAt(i);
+        chunk.set(data, 8);
+        const crc = crc32(chunk.subarray(4, 8 + data.length));
+        dv.setUint32(8 + data.length, crc, false);
+        return chunk;
+      }
+
+      const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+      const ihdrData = new Uint8Array(13);
+      const ihdrView = new DataView(ihdrData.buffer);
+      ihdrView.setUint32(0, res, false);
+      ihdrView.setUint32(4, res, false);
+      ihdrData[8] = 16; // bit depth = 16
+      ihdrData[9] = 0;  // color type = grayscale
+      ihdrData[10] = 0; ihdrData[11] = 0; ihdrData[12] = 0;
+
+      const ihdr = makeChunk('IHDR', ihdrData);
+      const idat = makeChunk('IDAT', zlib);
+      const iend = makeChunk('IEND', new Uint8Array(0));
+
+      const out = new Uint8Array(sig.length + ihdr.length + idat.length + iend.length);
+      let o = 0;
+      out.set(sig, o); o += sig.length;
+      out.set(ihdr, o); o += ihdr.length;
+      out.set(idat, o); o += idat.length;
+      out.set(iend, o);
+      return out;
+    }
+
+    function encodeR16(heightsFloat) {
+      const buf = new ArrayBuffer(heightsFloat.length * 2);
+      const dv = new DataView(buf);
+      for (let i = 0; i < heightsFloat.length; i++) {
+        const val = Math.max(0, Math.min(65535, Math.round(heightsFloat[i] * 65535)));
+        dv.setUint16(i * 2, val, true); // little-endian
+      }
+      return new Uint8Array(buf);
+    }
+
+    function renderExportCanvasBlob(type, data) {
+      return new Promise((resolve) => {
+        const { res, heights, slopes } = data;
+        const c = document.createElement('canvas');
+        c.width = res; c.height = res;
+        const ctx = c.getContext('2d');
+        const img = ctx.createImageData(res, res);
+        for (let i = 0; i < heights.length; i++) {
+          const idx = i * 4;
+          const { rgb, splat } = evalBiome(heights[i], slopes[i], state);
+          if (type === 'splat') {
+            img.data[idx] = splat[0];
+            img.data[idx + 1] = splat[1];
+            img.data[idx + 2] = splat[2];
+            img.data[idx + 3] = splat[3];
+          } else {
+            img.data[idx] = Math.round(rgb[0] * 255);
+            img.data[idx + 1] = Math.round(rgb[1] * 255);
+            img.data[idx + 2] = Math.round(rgb[2] * 255);
+            img.data[idx + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        c.toBlob(resolve, 'image/png');
+      });
+    }
+
+    function buildOBJ(data) {
+      // Keep OBJ mesh vertex count reasonable (max 256x256) so game engines & browsers love it
+      const objRes = Math.min(data.res, 256);
+      const meshData = objRes === data.res ? data : generateHeightfield(objRes, state);
+      const { res, heights } = meshData;
+      const lines = [
+        `# TerraForge Studio OBJ Export`,
+        `# Seed: ${state.seed}`,
+        `# World Size: ${WORLD_SIZE}m x ${WORLD_SIZE}m, Max Height: ${state.heightScale}m`,
+        `o Terrain_${state.seed.replace(/[^a-zA-Z0-9_-]/g, '')}`
+      ];
+
+      for (let z = 0; z < res; z++) {
+        for (let x = 0; x < res; x++) {
+          const wx = (x / (res - 1) - 0.5) * WORLD_SIZE;
+          const wz = (z / (res - 1) - 0.5) * WORLD_SIZE;
+          const wy = heights[z * res + x] * state.heightScale;
+          lines.push(`v ${wx.toFixed(3)} ${wy.toFixed(3)} ${wz.toFixed(3)}`);
+        }
+      }
+      for (let z = 0; z < res; z++) {
+        for (let x = 0; x < res; x++) {
+          lines.push(`vt ${(x / (res - 1)).toFixed(4)} ${(1 - z / (res - 1)).toFixed(4)}`);
+        }
+      }
+      for (let z = 0; z < res - 1; z++) {
+        for (let x = 0; x < res - 1; x++) {
+          const a = z * res + x + 1;
+          const b = a + 1;
+          const c = (z + 1) * res + x + 1;
+          const d = c + 1;
+          lines.push(`f ${a}/${a} ${c}/${c} ${b}/${b}`);
+          lines.push(`f ${b}/${b} ${c}/${c} ${d}/${d}`);
+        }
+      }
+      return lines.join('\n');
+    }
+
+    function buildMetadataJSON() {
+      return JSON.stringify({
+        generator: 'TerraForge Studio',
+        version: '1.0.0',
+        exportedAt: new Date().toISOString(),
+        seed: state.seed,
+        resolution: { width: state.exportRes, height: state.exportRes },
+        worldSizeMeters: { x: WORLD_SIZE, z: WORLD_SIZE, maxHeight: state.heightScale },
+        splatChannels: { r: 'grass', g: 'rock_slope', b: 'sand_coastal', a: 'snow_inverse' },
+        parameters: {
+          scale: state.scale,
+          octaves: state.octaves,
+          persistence: state.persistence,
+          lacunarity: state.lacunarity,
+          ridgedness: state.ridgedness,
+          islandFalloff: state.falloff,
+          waterLevel: state.waterLevel,
+          sandThreshold: state.sandThreshold,
+          rockSlopeThreshold: state.slopeThreshold,
+          snowLine: state.snowLine
+        }
+      }, null, 2);
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      toast.classList.remove('opacity-0', 'translate-y-2');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+      }, 2600);
+    }
+
+    function safeSeedSlug() {
+      return state.seed.replace(/[^a-zA-Z0-9_-]/g, '') || 'terrain';
+    }
+
+    /*************************************************************************
+     * 6. UI WIRING & EVENTS
+     *************************************************************************/
+    function randomizeSeed() {
+      const num = Math.floor(1000 + Math.random() * 8999);
+      const prefixes = ['TF', 'ALPS', 'RIDGE', 'VALE', 'PEAK', 'ISLE'];
+      state.seed = `${prefixes[Math.floor(Math.random() * prefixes.length)]}-${num}`;
+      document.getElementById('seedInput').value = state.seed;
+      updateTerrain();
+      showToast(`Generated seed ${state.seed}`);
+    }
+
+    document.getElementById('headerRandomBtn').addEventListener('click', randomizeSeed);
+    document.getElementById('sidebarRandomBtn').addEventListener('click', randomizeSeed);
+    document.getElementById('seedInput').addEventListener('input', (e) => {
+      state.seed = e.target.value || 'TF-0001';
+      updateTerrain();
+    });
+    document.getElementById('resolutionSelect').addEventListener('change', (e) => {
+      state.exportRes = parseInt(e.target.value, 10);
+      updateTerrain();
+    });
+
+    const sliderBindings = [
+      ['scaleSlider', 'valScale', 'scale', v => v.toFixed(2)],
+      ['octavesSlider', 'valOctaves', 'octaves', v => Math.round(v)],
+      ['persistenceSlider', 'valPersistence', 'persistence', v => v.toFixed(2)],
+      ['lacunaritySlider', 'valLacunarity', 'lacunarity', v => v.toFixed(2)],
+      ['ridgedSlider', 'valRidged', 'ridgedness', v => v.toFixed(2)],
+      ['falloffSlider', 'valFalloff', 'falloff', v => v.toFixed(2)],
+      ['heightScaleSlider', 'valHeightScale', 'heightScale', v => `${Math.round(v)}m`],
+      ['waterSlider', 'valWater', 'waterLevel', v => v.toFixed(2)],
+      ['sandSlider', 'valSand', 'sandThreshold', v => v.toFixed(2)],
+      ['slopeSlider', 'valSlope', 'slopeThreshold', v => v.toFixed(2)],
+      ['snowSlider', 'valSnow', 'snowLine', v => v.toFixed(2)],
+      ['sunSlider', 'valSun', 'sunAngle', v => `${Math.round(v)}°`]
+    ];
+
+    sliderBindings.forEach(([id, labelId, key, fmt]) => {
+      const el = document.getElementById(id);
+      const label = document.getElementById(labelId);
+      el.addEventListener('input', () => {
+        const val = parseFloat(el.value);
+        state[key] = val;
+        label.textContent = fmt(val);
+        if (key === 'sunAngle') updateSun();
+        else updateTerrain();
+      });
+    });
+
+    document.getElementById('wireframeToggle').addEventListener('change', (e) => {
+      state.wireframe = e.target.checked;
+      terrainMat.wireframe = state.wireframe;
+    });
+
+    // Sidebar Tabs
+    const tabControlsBtn = document.getElementById('tabControlsBtn');
+    const tabExportsBtn = document.getElementById('tabExportsBtn');
+    const panelControls = document.getElementById('panelControls');
+    const panelExports = document.getElementById('panelExports');
+
+    function switchTab(tab) {
+      const isCtrl = tab === 'controls';
+      panelControls.classList.toggle('hidden', !isCtrl);
+      panelExports.classList.toggle('hidden', isCtrl);
+      tabControlsBtn.className = `py-2.5 text-xs font-semibold uppercase tracking-wider border-b-2 transition ${isCtrl ? 'text-emerald-400 border-emerald-400' : 'text-slate-400 border-transparent hover:text-slate-200'}`;
+      tabExportsBtn.className = `py-2.5 text-xs font-semibold uppercase tracking-wider border-b-2 transition ${!isCtrl ? 'text-emerald-400 border-emerald-400' : 'text-slate-400 border-transparent hover:text-slate-200'}`;
+    }
+    tabControlsBtn.addEventListener('click', () => switchTab('controls'));
+    tabExportsBtn.addEventListener('click', () => switchTab('exports'));
+
+    // Mobile drawer
+    const sidebar = document.getElementById('sidebar');
+    const mobileBackdrop = document.getElementById('mobileBackdrop');
+    function toggleDrawer(open) {
+      sidebar.classList.toggle('-translate-x-full', !open);
+      mobileBackdrop.classList.toggle('hidden', !open);
+    }
+    document.getElementById('mobileMenuBtn').addEventListener('click', () => toggleDrawer(true));
+    mobileBackdrop.addEventListener('click', () => toggleDrawer(false));
+
+    // Preview Mode buttons
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.mode = btn.dataset.mode;
+        document.querySelectorAll('.mode-btn').forEach(b => {
+          const active = b.dataset.mode === state.mode;
+          b.className = `mode-btn px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs transition whitespace-nowrap ${active ? 'font-semibold bg-emerald-500 text-obsidian' : 'font-medium text-slate-300 hover:text-white'}`;
+        });
+        const is3d = state.mode === '3d';
+        document.getElementById('viewport3d').classList.toggle('hidden', !is3d);
+        document.getElementById('viewport2d').classList.toggle('hidden', is3d);
+        document.getElementById('orbitHint').classList.toggle('hidden', !is3d);
+        if (!is3d) render2DPreview();
+        else handleResize();
+      });
+    });
+
+    // Export Buttons
+    document.getElementById('exportH16PngBtn').addEventListener('click', () => {
+      showToast(`Encoding ${state.exportRes}×${state.exportRes} 16-bit PNG...`);
+      setTimeout(() => {
+        const data = generateHeightfield(state.exportRes, state);
+        const bytes = encodeGray16PNG(state.exportRes, data.heights);
+        triggerDownload(new Blob([bytes], { type: 'image/png' }), `heightmap_16bit_${safeSeedSlug()}.png`);
+        showToast('Downloaded heightmap_16bit.png');
+      }, 30);
+    });
+
+    document.getElementById('exportR16Btn').addEventListener('click', () => {
+      const data = generateHeightfield(state.exportRes, state);
+      const bytes = encodeR16(data.heights);
+      triggerDownload(new Blob([bytes], { type: 'application/octet-stream' }), `heightmap_16bit_${safeSeedSlug()}.r16`);
+      showToast('Downloaded heightmap_16bit.r16');
+    });
+
+    document.getElementById('exportSplatBtn').addEventListener('click', async () => {
+      const data = generateHeightfield(state.exportRes, state);
+      const blob = await renderExportCanvasBlob('splat', data);
+      triggerDownload(blob, `splat_map_${safeSeedSlug()}.png`);
+      showToast('Downloaded splat_map.png');
+    });
+
+    document.getElementById('exportAlbedoBtn').addEventListener('click', async () => {
+      const data = generateHeightfield(state.exportRes, state);
+      const blob = await renderExportCanvasBlob('albedo', data);
+      triggerDownload(blob, `albedo_map_${safeSeedSlug()}.png`);
+      showToast('Downloaded albedo_map.png');
+    });
+
+    document.getElementById('exportObjBtn').addEventListener('click', () => {
+      showToast('Building Wavefront OBJ...');
+      setTimeout(() => {
+        const data = generateHeightfield(Math.min(state.exportRes, 256), state);
+        const obj = buildOBJ(data);
+        triggerDownload(new Blob([obj], { type: 'text/plain' }), `terrain_${safeSeedSlug()}.obj`);
+        showToast('Downloaded terrain.obj');
+      }, 30);
+    });
+
+    document.getElementById('exportGlbBtn').addEventListener('click', () => {
+      if (typeof THREE.GLTFExporter === 'undefined') {
+        showToast('GLTFExporter unavailable — use .OBJ export');
+        return;
+      }
+      showToast('Exporting binary glTF (.glb)...');
+      const exporter = new THREE.GLTFExporter();
+      exporter.parse(
+        terrainMesh,
+        (result) => {
+          triggerDownload(new Blob([result], { type: 'model/gltf-binary' }), `terrain_${safeSeedSlug()}.glb`);
+          showToast('Downloaded terrain.glb');
+        },
+        { binary: true }
+      );
+    });
+
+    document.getElementById('exportMetaBtn').addEventListener('click', () => {
+      triggerDownload(new Blob([buildMetadataJSON()], { type: 'application/json' }), `metadata_${safeSeedSlug()}.json`);
+      showToast('Downloaded metadata.json');
+    });
+
+    async function exportFullZip() {
+      if (typeof JSZip === 'undefined') {
+        showToast('JSZip library not loaded');
+        return;
+      }
+      showToast(`Building ${state.exportRes}×${state.exportRes} Asset Pack (.zip)...`);
+      const zip = new JSZip();
+      const data = generateHeightfield(state.exportRes, state);
+
+      zip.file('heightmap_16bit.png', encodeGray16PNG(state.exportRes, data.heights));
+      zip.file('heightmap_16bit.r16', encodeR16(data.heights));
+      zip.file('splat_map.png', await renderExportCanvasBlob('splat', data));
+      zip.file('albedo_map.png', await renderExportCanvasBlob('albedo', data));
+      zip.file('terrain_mesh.obj', buildOBJ(data));
+      zip.file('metadata.json', buildMetadataJSON());
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      triggerDownload(zipBlob, `TerraForge_${safeSeedSlug()}_${state.exportRes}.zip`);
+      showToast('Full asset pack downloaded!');
+    }
+
+    document.getElementById('exportZipBtn').addEventListener('click', exportFullZip);
+    document.getElementById('headerExportZipBtn').addEventListener('click', exportFullZip);
+
+    /*************************************************************************
+     * 7. RESIZE & ANIMATION LOOP
+     *************************************************************************/
+    function handleResize() {
+      const w = viewport3d.clientWidth;
+      const h = viewport3d.clientHeight;
+      if (!w || !h) return;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    window.addEventListener('resize', handleResize);
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => {
+      updateSun();
+      updateTerrain();
+      handleResize();
+      animate();
+    };
+  </script>
+</body>
+</html>
